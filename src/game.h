@@ -20,7 +20,6 @@ public:
     // Returns an error message, or nothing if all is well.
     std::string start() {
         painter.setup();
-        bell = speaker.add(Bell().render(), false);
         whoosh = speaker.add(Whoosh().render(), false);
         boom = speaker.add(Boom().render(), false);
         Recording song("music.wav");         // put your own music.wav next to the program to hear it
@@ -91,7 +90,7 @@ public:
     // Jump straight to a moment, for test pictures.
     void skip(double seconds) {
         for (int i = 0; i < int(seconds / Universe::STEP); i++) universe.step();
-        universe.takeEvents();
+        universe.takeCrashes();
         for (int i = 0; i < 80; i++) follow(0.05, true);
     }
     void visit(const std::string& name) {
@@ -115,7 +114,7 @@ private:
     double messageTime = 0;
     bool holding = false;
     double pressX = 0, pressY = 0, mouseX = 0, mouseY = 0;
-    int bell = 0, whoosh = 0, boom = 0;
+    int whoosh = 0, boom = 0;
 
     // Camera distance that shows the whole system; further back on tall, narrow phones.
     double home() const { return 58 * std::max(1.0, 1.45 * height / width); }
@@ -126,7 +125,7 @@ private:
         std::string error;
         if (!universe.load(file, error)) return error;
         for (int i = 0; i < 240 * 45; i++) universe.step();   // run ahead so the trails are already there
-        universe.takeEvents();                                // and forget what happened meanwhile
+        universe.takeCrashes();                                // and forget what happened meanwhile
         goHome();
         return "";
     }
@@ -170,17 +169,9 @@ private:
         if (!painter.toScreen(p, x, y)) return 0;
         return std::max(-0.8, std::min(0.8, 1.6 * x / width - 0.8));
     }
-    // Every planet has its own note: near the Sun is high, far away is low.
     void listen() {
-        static const double steps[] = {24, 21, 19, 16, 14, 12, 9, 7, 4, 2, 0, -3, -5, -8, -10};
-        for (const Universe::Event& e : universe.takeEvents()) {
-            if (e.kind == Universe::Event::ORBIT) {
-                int i = std::min(14, std::max(0, int(3.4 * std::log2(e.size / 4))));
-                speaker.play(bell, 0.22, std::pow(2, steps[i] / 12), pan(e.pos));
-            } else {
-                speaker.play(boom, std::min(1.0, 0.45 + 0.4 * e.size), 1.25 - 0.3 * std::min(1.5, e.size), pan(e.pos));
-            }
-        }
+        for (const Universe::Crash& c : universe.takeCrashes())
+            speaker.play(boom, std::min(1.0, 0.45 + 0.4 * c.size), 1.25 - 0.3 * std::min(1.5, c.size), pan(c.pos));
     }
 
     // ---------------- camera ----------------

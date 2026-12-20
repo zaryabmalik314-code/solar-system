@@ -37,9 +37,9 @@ The website runs the same C++ classes, compiled to WebAssembly on every push (`.
 ```
 Body (abstract)     Screen (abstract)     Speaker (abstract)    Sound (abstract)
  ├─ Star             ├─ WindowsScreen      ├─ WindowsSpeaker     ├─ Recording
- ├─ Planet           └─ WebScreen          ├─ WebSpeaker         ├─ Bell
- ├─ Moon                                   └─ Silent             ├─ Whoosh
- └─ Comet                                                        └─ Boom
+ ├─ Planet           └─ WebScreen          ├─ WebSpeaker         ├─ Whoosh
+ ├─ Moon                                   └─ Silent             └─ Boom
+ └─ Comet
 
 Game       clicks, throws, camera       Painter    spheres, glows, trails, text
 Universe   owns all bodies, gravity     Surface    planet colours from Perlin noise
@@ -72,6 +72,6 @@ App        the Windows window           Vec3T<T>   3D vector
 
 ## Sound
 
-Each planet rings a bell when it finishes a trip around the Sun: high notes near the Sun, low notes far away. Throws whoosh and crashes boom.
+Throws whoosh and crashes boom.
 
 To hear your own music on Windows, put a `music.wav` (16 bit, mono, 24000 Hz) next to the program.

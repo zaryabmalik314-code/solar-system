@@ -2,8 +2,8 @@
 // OOP topics: two abstract classes. Sound says what something sounds like; Speaker plays it.
 //
 //              Sound (abstract)                        Speaker (abstract)
-//     ┌──────────┼─────────┬─────────┐            ┌─────────┼───────────┐
-//  Recording   Bell     Whoosh     Boom        Silent  WindowsSpeaker  WebSpeaker
+//          ┌──────────┼─────────┐                 ┌─────────┼───────────┐
+//      Recording   Whoosh     Boom             Silent  WindowsSpeaker  WebSpeaker
 #pragma once
 
 #include <algorithm>
@@ -55,20 +55,6 @@ public:
             for (int side = 0; side < 2; side++) out[2 * (total - 1 - i) + side] *= float(i) / (RATE / 2);
         return out;
     }
-
-protected:
-    // A sine wave. Sound needs tens of millions of these, so they are looked up in a ready-made list.
-    static double wave(double frequency, double t) {
-        static const std::vector<float> list = [] {
-            std::vector<float> v(4097);
-            for (int i = 0; i <= 4096; i++) v[i] = float(std::sin(2 * 3.14159265358979 * i / 4096));
-            return v;
-        }();
-        double x = frequency * t;
-        x = (x - std::floor(x)) * 4096;
-        int i = int(x);
-        return list[i] + (list[i + 1] - list[i]) * (x - i);
-    }
 };
 
 // Music from a .wav file (16 bit, one channel, 24000 samples per second).
@@ -96,18 +82,6 @@ public:
 
 private:
     std::vector<float> samples;
-};
-
-// Rings each time a planet finishes a trip around the Sun.
-class Bell : public Sound {
-public:
-    static constexpr double NOTE = 440;
-    double seconds() const override { return 3; }
-    Stereo at(double t) const override {
-        double start = std::min(1.0, t / 0.006), end = Surface::smooth(0, 0.5, 3 - t);
-        double s = wave(NOTE, t) * std::exp(-1.8 * t) + 0.30 * wave(2 * NOTE, t) * std::exp(-3.2 * t) + 0.16 * wave(3.01 * NOTE, t) * std::exp(-6 * t);
-        return Stereo{0.5 * s * start * end, 0.5 * s * start * end};
-    }
 };
 
 // Something thrown through space.
