@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OOP in Solar System</title>
+<meta name="theme-color" content="#181818">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  :root { --line: #2b2b2b; --dim: #9d9d9d; --sun: #ffb95e; }
+  html, body { height: 100%; }
+  body { display: grid; grid-template: auto 1fr auto / 250px 1fr; background: #1f1f1f; color: #ccc; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  nav { grid-row: 1 / 4; background: #181818; border-right: 1px solid var(--line); overflow: auto; padding: 14px 0; }
+  nav h1 { font-size: 15px; color: #fff; padding: 0 16px 2px; }
+  nav p { color: var(--dim); font-size: 13px; padding: 0 16px 12px; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+  nav button { display: block; width: 100%; padding: 8px 16px; border-left: 3px solid transparent; }
+  nav button:hover { background: #242424; }
+  nav button[aria-current="true"] { background: #2c2a26; border-color: var(--sun); color: #fff; }
+  nav a { display: block; padding: 8px 16px; color: #7fb2ff; text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--sun); outline-offset: -2px; }
+  #tabs { display: flex; overflow-x: auto; background: #181818; border-bottom: 1px solid var(--line); min-width: 0; }
+  #tabs button { padding: 9px 14px; color: var(--dim); border-right: 1px solid var(--line); border-top: 2px solid transparent; white-space: nowrap; }
+  #tabs button[aria-current="true"] { background: #1f1f1f; color: #fff; border-top-color: var(--sun); }
+  #code { overflow: auto; min-width: 0; padding: 8px 0 45vh; font: 14px/21px Consolas, "Cascadia Code", Menlo, monospace; tab-size: 4; }
+  .row { display: flex; width: max-content; min-width: 100%; white-space: pre; padding-right: 24px; border-left: 3px solid transparent; }
+  .row i { font-style: normal; width: 52px; flex: none; text-align: right; padding-right: 16px; color: #6e7681; user-select: none; }
+  .row.on { background: #3a3222; border-color: var(--sun); }
+  .row.on i { color: #ddd; }
+  .k { color: #569cd6; } .c { color: #6a9955; } .s { color: #ce9178; } .n { color: #b5cea8; } .t { color: #4ec9b0; } .f { color: #dcdcaa; } .p { color: #c586c0; }
+  #say { border-top: 1px solid var(--line); background: #181818; padding: 14px 20px 16px; min-width: 0; }
+  #say h2 { font-size: 16px; color: #fff; margin-bottom: 4px; }
+  #say p { max-width: 90ch; font-size: 15px; } #say p + p { color: var(--dim); margin-top: 4px; }
+  @media (max-width: 760px) {
+    body { grid-template: auto auto 1fr auto / 100%; }
+    nav { grid-row: auto; border: 0; border-bottom: 1px solid var(--line); display: flex; padding: 6px; gap: 4px; }
+    nav h1, nav p { display: none; }
+    nav button, nav a { width: auto; white-space: nowrap; border-left: 0; border-radius: 6px; padding: 9px 12px; flex: none; }
+    #code { font-size: 12px; line-height: 19px; } .row i { width: 40px; padding-right: 10px; }
+  }
+</style>
+</head>
+<body>
+<nav aria-label="OOP topics">
+  <h1>OOP in Solar System</h1>
+  <p>Click a topic to see its code.</p>
+  <div id="topics" style="display:contents"></div>
+  <a href="./">Open the solar system</a>
+  <a href="https://github.com/zaryabmalik314-code/solar-system">GitHub</a>
+</nav>
+<div id="tabs" role="group" aria-label="Files"></div>
+<main id="code" tabindex="0" aria-label="C++ code">Loading the code&hellip;</main>
+<section id="say" aria-live="polite"></section>
+
+<script>
+const files = ['body.h', 'universe.h', 'vec3.h', 'game.h', 'painter.h', 'sound.h', 'screen.h', 'surfaces.h', 'main.cpp', 'web.cpp'];
+// Each mark is [text the first line contains, how many lines to light up].
+const topics = [
+  { name: 'Constructor', file: 'body.h', marks: [['    Body(const std::string& name', 2]],
+    say: 'This runs by itself when a body is made. It sets the name, size, mass, position and speed.',
+    see: 'On screen: every planet starts with its own name, size and place.' },
+  { name: 'Encapsulation', file: 'body.h', marks: [['protected:', 12], ['const std::string& getName()', 7]],
+    say: 'The data is protected or private, so other classes cannot change it directly. They read it with getters like getMass().',
+    see: 'On screen: the name under each planet is read with getName().' },
+  { name: 'Inheritance', file: 'body.h', marks: [['class Star : public Body', 1], ['class Planet : public Body', 1], ['class Moon : public Body', 1], ['class Comet : public Body', 1]],
+    say: 'Star, Planet, Moon and Comet are all bodies. They get name, mass, position and speed from Body, so that code is written once.',
+    see: 'On screen: the Sun, Earth, Titan and Halley are four different classes.' },
+  { name: 'Abstract class', file: 'body.h', marks: [['virtual void draw(Painter& p) const = 0;', 2]],
+    say: 'The "= 0" makes these pure virtual, so Body is abstract. You cannot make a plain Body, and every child must write its own draw() and save().',
+    see: 'On screen: there is no plain "Body", only real kinds of bodies.' },
+  { name: 'Polymorphism', file: 'universe.h', marks: [['void draw(Painter& p) const {', 2], ['b->drawLight(p);', 1]],
+    say: 'The list holds Body pointers, but draw() runs the version of the real object: Star, Planet, Moon or Comet. It is chosen while the program runs.',
+    see: 'On screen: one loop draws the glowing Sun, the ringed Saturn and the comet with a tail.' },
+  { name: 'Overriding', file: 'body.h', marks: [['void kick(const Vec3&, double) override {}', 9]],
+    say: 'Moon replaces kick() and drift() from Body, so it ignores other gravity and follows only its own planet.',
+    see: 'On screen: click Jupiter and watch its moons go around it.' },
+  { name: 'Virtual destructor', file: 'body.h', marks: [['virtual ~Body() {}', 1]],
+    say: 'Universe deletes its bodies through Body pointers. Because ~Body() is virtual, the child destructor runs too, so nothing is left behind in memory.',
+    see: 'On screen: Restart deletes every body and makes new ones.' },
+  { name: 'Operator overloading', file: 'vec3.h', marks: [['Vec3T operator+(const', 5]],
+    say: 'These let me write pos + vel * dt with 3D vectors, just like with normal numbers.',
+    see: 'On screen: every movement uses these operators.' },
+  { name: 'Friend function', file: 'vec3.h', marks: [['friend std::ostream& operator<<', 6]],
+    say: 'For cout << v the left side is a stream, not my class. So << and >> are friend functions instead of members.',
+    see: 'In the laptop app: S writes positions to a file with <<, and L reads them back with >>.' },
+  { name: 'Class template', file: 'vec3.h', marks: [['template <class T>', 4], ['typedef Vec3T<double> Vec3;', 2]],
+    say: 'T can be any number type. Here Vec3T<double> is used both for positions and for colours.',
+    see: 'On screen: positions and planet colours both use it.' },
+  { name: 'Function overloading', file: 'painter.h', marks: [['void text(double x, double y', 1], ['void text(const Vec3& pos, double radius', 1]],
+    say: 'Two functions are both called text(). The compiler picks one from the parameters: a place on the screen, or a place in 3D space.',
+    see: 'On screen: "Paused" uses the first one, and planet names use the second.' },
+  { name: 'Static member', file: 'body.h', marks: [['inline static int nextId', 1], ['colour(colour), id(nextId++)', 1]],
+    say: 'nextId is static, so all bodies share one counter. That gives every body its own number.',
+    see: 'On screen: the camera uses that number to follow the planet you click.' },
+  { name: 'Composition', file: 'game.h', marks: [['    Painter painter;', 1], ['    Universe universe;', 1]],
+    say: 'A Game has a Painter and a Universe inside it. This is "has a", while inheritance is "is a".',
+    see: 'On screen: the Universe moves the planets, and the Painter draws them.' },
+  { name: 'File handling', file: 'universe.h', marks: [['bool save(const std::string& file) const {', 6], ['std::ifstream in(file);', 2]],
+    say: 'save() writes every body to a text file with ofstream. load() reads them back with ifstream.',
+    see: 'In the laptop app: press S to save, throw planets, then press L to go back.' },
+];
+
+const $ = id => document.getElementById(id);
+const code = {};
+let shown = '';
+
+const words = /(\/\/.*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(^\s*#\s*\w+)|\b(\d[\d.]*f?)\b|\b(class|struct|public|private|protected|virtual|override|const|constexpr|static|inline|friend|template|typename|typedef|operator|new|delete|this|return|if|else|for|while|switch|case|break|continue|enum|explicit|true|false|nullptr|void|int|double|float|bool|char|short|unsigned|auto|using|namespace|static_cast|reinterpret_cast|extern)\b|\b([A-Z]\w*|std|string|vector|ostream|istream|ifstream|ofstream|deque|map)\b|\b(\w+)(?=\()/g;
+const kinds = ['c', 's', 'p', 'n', 'k', 't', 'f'];
+function paint(line, into) {
+  let from = 0;
+  for (const m of line.matchAll(words)) {
+    into.append(line.slice(from, m.index));
+    const span = document.createElement('span');
+    span.className = kinds[m.slice(1).findIndex(Boolean)] || '';
+    span.textContent = m[0];
+    into.append(span);
+    from = m.index + m[0].length;
+  }
+  into.append(line.slice(from));
+}
+
+function showFile(name) {
+  if (shown !== name) {
+    shown = name;
+    const box = document.createDocumentFragment();
+    code[name].forEach((line, n) => {
+      const row = document.createElement('div'), num = document.createElement('i'), text = document.createElement('span');
+      row.className = 'row';
+      num.textContent = n + 1;
+      paint(line, text);
+      row.append(num, text);
+      box.append(row);
+    });
+    $('code').replaceChildren(box);
+    $('code').scrollTo(0, 0);
+  }
+  for (const b of $('tabs').children) b.setAttribute('aria-current', b.textContent === name);
+}
+function light(marks) {
+  const rows = $('code').children;
+  for (const r of rows) r.classList.remove('on');
+  let first = Infinity;
+  for (const [text, count] of marks) {
+    const at = code[shown].findIndex(l => l.includes(text));
+    if (at < 0) continue;
+    first = Math.min(first, at);
+    for (let i = at; i < at + count; i++) rows[i].classList.add('on');
+  }
+  if (first < Infinity) $('code').scrollTop = rows[first].offsetTop - $('code').offsetTop - 90;
+  $('code').scrollLeft = 0;
+}
+function line(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
+function showTopic(t) {
+  showFile(t.file);
+  light(t.marks);
+  $('say').hidden = false;
+  $('say').replaceChildren(line('h2', t.name), line('p', t.say), line('p', t.see));
+  for (const b of $('topics').children) b.setAttribute('aria-current', b.textContent === t.name);
+  history.replaceState(null, '', '#' + t.name.toLowerCase().replaceAll(' ', '-'));
+}
+
+const button = (text, go) => { const b = line('button', text); b.addEventListener('click', go); return b; };
+Promise.all(files.map(async f => {
+  const answer = await fetch('src/' + f, { cache: 'no-cache' });
+  if (!answer.ok) throw new Error(f);
+  code[f] = (await answer.text()).replace(/\r/g, '').trimEnd().split('\n');
+})).then(() => {
+  $('topics').append(...topics.map(t => button(t.name, () => showTopic(t))));
+  $('tabs').append(...files.map(f => button(f, () => {
+    showFile(f); light([]);
+    $('say').hidden = true;
+    for (const b of $('topics').children) b.setAttribute('aria-current', false);
+  })));
+  showTopic(topics.find(t => '#' + t.name.toLowerCase().replaceAll(' ', '-') === location.hash) || topics.find(t => t.name === 'Polymorphism'));
+}).catch(() => { $('code').textContent = 'Could not load the code. Check your internet and reload.'; });
+</script>
+</body>
+</html>
