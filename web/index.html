@@ -52,6 +52,8 @@
     <button id="pause" data-key="32">Pause</button>
     <button id="sound" data-key="77">Mute</button>
     <button data-key="82">Restart</button>
+    <button id="own">My music</button>
+    <input id="file" type="file" accept="audio/*,video/mp4" hidden>
   </div>
 </div>
 <div id="wait" role="status">Painting the planets&hellip;</div>
@@ -77,6 +79,18 @@ async function loadPicture(name, file) {
 const version = 'dev';   // replaced on every upload, so browsers never use an old copy
 var Module = { pictures: {}, canvas, locateFile: f => f + '?v=' + version, onAbort: () => fail('Something broke. Please reload the page.') };
 const engine = new Promise(done => { Module.onRuntimeInitialized = done; });
+
+// Remembers the visitor's own music in their browser. The file never leaves their computer.
+const shelf = (mode, work) => new Promise((done, failed) => {
+  const open = indexedDB.open('solar', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('music');
+  open.onerror = () => failed(open.error);
+  open.onsuccess = () => {
+    const job = work(open.result.transaction('music', mode).objectStore('music'));
+    job.onsuccess = () => done(job.result);
+    job.onerror = () => failed(job.error);
+  };
+});
 
 async function begin() {
   const script = document.createElement('script');
@@ -168,6 +182,15 @@ function connect() {
     if (e.repeat) return;
     wake();
     M._web_key(code);
+  });
+  const useOwn = file => { music.src = URL.createObjectURL(file); if (touched) music.play().catch(() => { hint.textContent = 'This file cannot be played. Try an .mp3 or .wav.'; hint.style.opacity = 1; }); };
+  shelf('readonly', s => s.get('own')).then(file => { if (file) useOwn(file); }).catch(() => {});
+  $('own').addEventListener('click', () => { wake(); $('file').click(); });
+  $('file').addEventListener('change', () => {
+    const file = $('file').files[0];
+    if (!file) return;
+    useOwn(file);
+    shelf('readwrite', s => s.put(file, 'own')).catch(() => {});
   });
   document.querySelectorAll('button[data-key]').forEach(b => b.addEventListener('click', () => { wake(); M._web_key(+b.dataset.key); }));
   addEventListener('resize', () => { const [w, h, s] = size(); canvas.width = w; canvas.height = h; M._web_resize(w, h, s); });
