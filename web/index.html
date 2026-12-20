@@ -103,8 +103,24 @@ function connect() {
   let turning = false, gesture = null, lastState = -1;
   const at = e => { const s = size()[2]; return [e.clientX * s, e.clientY * s]; };
   const pinch = () => { const [a, b] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
+  // Music plays from a file while it downloads, and goes through the same mute as the effects.
+  const music = new Audio('music.mp3');
+  music.loop = true;
+  music.preload = 'none';
+  if (M.audio) {
+    const quiet = M.audio.ctx.createGain();
+    quiet.gain.value = 0.6;
+    M.audio.ctx.createMediaElementSource(music).connect(quiet);
+    quiet.connect(M.audio.gain);
+  }
   // Browsers only allow sound after the person touches the page.
-  const wake = () => { const a = M.audio; if (a && a.ctx.state !== 'running' && !document.hidden) a.ctx.resume(); };
+  let touched = false;
+  const wake = () => {
+    if (!M.audio || document.hidden) return;
+    touched = true;
+    if (M.audio.ctx.state !== 'running') M.audio.ctx.resume();
+    if (music.paused) music.play().catch(() => {});
+  };
 
   canvas.addEventListener('pointerdown', e => {
     wake();
@@ -155,7 +171,7 @@ function connect() {
   });
   document.querySelectorAll('button[data-key]').forEach(b => b.addEventListener('click', () => { wake(); M._web_key(+b.dataset.key); }));
   addEventListener('resize', () => { const [w, h, s] = size(); canvas.width = w; canvas.height = h; M._web_resize(w, h, s); });
-  document.addEventListener('visibilitychange', () => { if (M.audio) document.hidden ? M.audio.ctx.suspend() : M.audio.ctx.resume(); });
+  document.addEventListener('visibilitychange', () => { if (!M.audio || !touched) return; if (document.hidden) { music.pause(); M.audio.ctx.suspend(); } else wake(); });
 
   // Keep the buttons in step with the program (keys change it too).
   setInterval(() => {

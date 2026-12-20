@@ -74,4 +74,6 @@ App        the Windows window           Vec3T<T>   3D vector
 
 Throws whoosh and crashes boom.
 
+Website music: [Steller Dreams](https://opengameart.org/content/steller-dreams) by Synth-thetic, public domain (CC0).
+
 To hear your own music on Windows, put a `music.wav` (16 bit, mono, 24000 Hz) next to the program.
