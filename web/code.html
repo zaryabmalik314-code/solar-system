@@ -32,6 +32,8 @@
   #say { border-top: 1px solid var(--line); background: #181818; padding: 14px 20px 16px; min-width: 0; }
   #say h2 { font-size: 16px; color: #fff; margin-bottom: 4px; }
   #say p { max-width: 90ch; font-size: 15px; } #say p + p { color: var(--dim); margin-top: 4px; }
+  #say a.vs { display: inline-block; margin-top: 8px; padding: 7px 14px; background: #0078d4; color: #fff; border-radius: 4px; text-decoration: none; font-size: 13px; }
+  #say a.vs:hover { background: #1a8ae8; }
   @media (max-width: 760px) {
     body { grid-template: auto auto 1fr auto / 100%; }
     nav { grid-row: auto; border: 0; border-bottom: 1px solid var(--line); display: flex; padding: 6px; gap: 4px; }
@@ -155,7 +157,12 @@ function showTopic(t) {
   showFile(t.file);
   light(t.marks);
   $('say').hidden = false;
-  $('say').replaceChildren(line('h2', t.name), line('p', t.say), line('p', t.see));
+  const firstLine = code[t.file].findIndex(l => l.includes(t.marks[0][0])) + 1;
+  const vsLink = document.createElement('a');
+  vsLink.className = 'vs';
+  vsLink.href = 'vscode://file/C:/Users/LEGION/Documents/solar-system/src/' + t.file + ':' + firstLine;
+  vsLink.textContent = 'Open in VS Code';
+  $('say').replaceChildren(line('h2', t.name), line('p', t.say), line('p', t.see), vsLink);
   for (const b of $('topics').children) b.setAttribute('aria-current', b.textContent === t.name);
   history.replaceState(null, '', '#' + t.name.toLowerCase().replaceAll(' ', '-'));
 }
