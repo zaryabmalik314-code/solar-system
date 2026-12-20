@@ -3,7 +3,7 @@
 //
 //              Sound (abstract)                        Speaker (abstract)
 //     ┌──────────┼─────────┬─────────┐            ┌─────────┼───────────┐
-//   Music/     Bell     Whoosh     Boom        Silent  WindowsSpeaker  WebSpeaker
+//  Recording   Bell     Whoosh     Boom        Silent  WindowsSpeaker  WebSpeaker
 #pragma once
 
 #include <algorithm>
@@ -27,7 +27,7 @@ public:
 
     // Writes the sound out as left, right, left, right ... and adds an echo, like a huge empty hall.
     virtual std::vector<float> render() const {
-        int n = int(seconds() * RATE), total = repeats() ? n : n + 2 * RATE;
+        int n = int(seconds() * RATE), total = n + 2 * RATE;
         std::vector<float> dry(2 * total, 0.0f), out(2 * total);
         for (int i = 0; i < n; i++) {
             Stereo s = at(double(i) / RATE);       // runs the version that belongs to the real object
@@ -41,21 +41,18 @@ public:
                 std::vector<float> line(d, 0.0f);
                 int k = 0;
                 float soft = 0;
-                // Repeating music goes round twice so its end echoes into its own beginning.
-                for (int round = repeats() ? 0 : 1; round < 2; round++)
-                    for (int i = 0; i < total; i++) {
-                        float back = line[k];
-                        soft += 0.45f * (back - soft);
-                        line[k] = dry[2 * i + side] + 0.80f * soft;
-                        k = (k + 1) % d;
-                        if (round == 1) wet[i] += back;
-                    }
+                for (int i = 0; i < total; i++) {
+                    float back = line[k];
+                    soft += 0.45f * (back - soft);
+                    line[k] = dry[2 * i + side] + 0.80f * soft;
+                    k = (k + 1) % d;
+                    wet[i] += back;
+                }
             }
             for (int i = 0; i < total; i++) out[2 * i + side] = 0.75f * dry[2 * i + side] + 0.14f * wet[i];
         }
-        if (!repeats())                            // fade the very end so it cannot click
-            for (int i = 0; i < RATE / 2; i++)
-                for (int side = 0; side < 2; side++) out[2 * (total - 1 - i) + side] *= float(i) / (RATE / 2);
+        for (int i = 0; i < RATE / 2; i++)         // fade the very end so it cannot click
+            for (int side = 0; side < 2; side++) out[2 * (total - 1 - i) + side] *= float(i) / (RATE / 2);
         return out;
     }
 
@@ -72,36 +69,6 @@ protected:
         int i = int(x);
         return list[i] + (list[i + 1] - list[i]) * (x - i);
     }
-};
-
-// Four slow chords that melt into each other.
-class Music : public Sound {
-public:
-    double seconds() const override { return 40; }
-    bool repeats() const override { return true; }
-    Stereo at(double t) const override {
-        static const double chords[4][5] = {{110.00, 164.81, 220.00, 261.63, 493.88},    // A minor 9
-                                            {87.31, 174.61, 220.00, 261.63, 392.00},     // F major 9
-                                            {130.81, 196.00, 246.94, 329.63, 587.33},    // C major 9
-                                            {98.00, 146.83, 246.94, 293.66, 440.00}};    // G 9
-        Stereo out = {0, 0};
-        for (int c = 0; c < 4; c++) {
-            double own = std::fmod(t - 10 * c + 40, 40);      // time since this chord began
-            if (own >= 15) continue;
-            double loud = Surface::smooth(0, 5, own) * (1 - Surface::smooth(10, 15, own));
-            for (int n = 0; n < 5; n++) {
-                double f = chords[c][n], level = (n == 4 ? 0.28 : 1.0) * (0.80 + 0.20 * wave(0.08 + 0.027 * n, own + 3 * n));
-                out.left += loud * level * voice(f * 0.9985, own);
-                out.right += loud * level * voice(f * 1.0015, own);
-            }
-        }
-        out.left *= 0.11;
-        out.right *= 0.11;
-        return out;
-    }
-
-private:
-    static double voice(double f, double t) { return wave(f, t) + 0.28 * wave(2 * f, t) + 0.09 * wave(3 * f, t); }
 };
 
 // Music from a .wav file (16 bit, one channel, 24000 samples per second).

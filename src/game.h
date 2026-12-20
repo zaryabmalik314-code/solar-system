@@ -24,8 +24,7 @@ public:
         whoosh = speaker.add(Whoosh().render(), false);
         boom = speaker.add(Boom().render(), false);
         Recording song("music.wav");         // put your own music.wav next to the program to hear it
-        music = speaker.add(song.found() ? song.render() : Music().render(), true);
-        speaker.play(music, 0.55, 1, 0);
+        if (song.found()) speaker.play(speaker.add(song.render(), true), 0.55, 1, 0);
         return open("systems/solar.txt");
     }
 
@@ -116,7 +115,7 @@ private:
     double messageTime = 0;
     bool holding = false;
     double pressX = 0, pressY = 0, mouseX = 0, mouseY = 0;
-    int bell = 0, whoosh = 0, boom = 0, music = 0;
+    int bell = 0, whoosh = 0, boom = 0;
 
     // Camera distance that shows the whole system; further back on tall, narrow phones.
     double home() const { return 58 * std::max(1.0, 1.45 * height / width); }

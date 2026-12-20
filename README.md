@@ -16,7 +16,7 @@ Zaryab Malik, Roll No. 069, BS-CMAI, Lahore Garrison University.
 .\build.ps1
 ```
 
-Needs only g++ on Windows. No extra library: it uses OpenGL, which comes with Windows. All planet pictures, music and sounds are made by the code.
+Needs only g++ on Windows. No extra library: it uses OpenGL, which comes with Windows. All planet pictures and sound effects are made by the code.
 
 The website runs the same C++ classes, compiled to WebAssembly on every push (`.github/workflows/web.yml`).
 
@@ -36,7 +36,7 @@ The website runs the same C++ classes, compiled to WebAssembly on every push (`.
 
 ```
 Body (abstract)     Screen (abstract)     Speaker (abstract)    Sound (abstract)
- ├─ Star             ├─ WindowsScreen      ├─ WindowsSpeaker     ├─ Music
+ ├─ Star             ├─ WindowsScreen      ├─ WindowsSpeaker     ├─ Recording
  ├─ Planet           └─ WebScreen          ├─ WebSpeaker         ├─ Bell
  ├─ Moon                                   └─ Silent             ├─ Whoosh
  └─ Comet                                                        └─ Boom
