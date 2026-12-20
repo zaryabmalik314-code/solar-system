@@ -57,7 +57,18 @@ public:
     }
 
 protected:
-    static double wave(double frequency, double t) { return std::sin(2 * 3.14159265358979 * frequency * t); }
+    // A sine wave. Sound needs tens of millions of these, so they are looked up in a ready-made list.
+    static double wave(double frequency, double t) {
+        static const std::vector<float> list = [] {
+            std::vector<float> v(4097);
+            for (int i = 0; i <= 4096; i++) v[i] = float(std::sin(2 * 3.14159265358979 * i / 4096));
+            return v;
+        }();
+        double x = frequency * t;
+        x = (x - std::floor(x)) * 4096;
+        int i = int(x);
+        return list[i] + (list[i + 1] - list[i]) * (x - i);
+    }
 };
 
 // Four slow chords that melt into each other.
@@ -76,7 +87,7 @@ public:
             if (own >= 15) continue;
             double loud = Surface::smooth(0, 5, own) * (1 - Surface::smooth(10, 15, own));
             for (int n = 0; n < 5; n++) {
-                double f = chords[c][n], level = (n == 4 ? 0.28 : 1.0) * (0.80 + 0.20 * std::sin(own * (0.5 + 0.17 * n) + n));
+                double f = chords[c][n], level = (n == 4 ? 0.28 : 1.0) * (0.80 + 0.20 * wave(0.08 + 0.027 * n, own + 3 * n));
                 out.left += loud * level * voice(f * 0.9985, own);
                 out.right += loud * level * voice(f * 1.0015, own);
             }

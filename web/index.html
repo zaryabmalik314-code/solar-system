@@ -31,6 +31,7 @@
   #hint b { color: var(--ink); font-weight: 600; }
   #code { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 16px; color: var(--dim); font-size: 14px; text-underline-offset: 3px; }
   #code:hover { color: var(--ink); }
+  #back { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 16px; color: var(--ink); background: var(--glass); border: 1px solid var(--line); border-radius: 12px; }
   #wait { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; background: #030408; color: var(--dim); transition: opacity .8s; }
   #wait.gone { opacity: 0; pointer-events: none; }
   [hidden] { display: none !important; }
@@ -41,13 +42,13 @@
 <body>
 <canvas id="space" aria-label="Solar system. Drag to throw a planet, click a planet to visit it."></canvas>
 <a id="code" href="https://github.com/zaryabmalik314-code/solar-system">C++ code</a>
+<button id="back" data-key="27" hidden>Back to Sun</button>
 <p id="hint"></p>
 <div id="bar" hidden>
   <div class="group" role="group" aria-label="What to throw">
     <button data-key="49">Rocky</button><button data-key="50">Giant</button><button data-key="51">Comet</button>
   </div>
   <div class="group" role="group" aria-label="Controls">
-    <button id="back" data-key="27" hidden>Back to Sun</button>
     <button id="pause" data-key="32">Pause</button>
     <button id="sound" data-key="77">Sound off</button>
     <button data-key="82">Restart</button>
@@ -63,11 +64,11 @@ const size = () => { const s = Math.min(2, window.devicePixelRatio || 1); return
 const fail = why => { wait.textContent = why; wait.classList.remove('gone'); };
 
 async function loadPicture(name, file) {
-  const img = new Image();
-  img.src = 'surfaces/' + file;
-  await img.decode();
+  const answer = await fetch('surfaces/' + file);
+  if (!answer.ok) throw new Error(file);
+  const img = await createImageBitmap(await answer.blob());
   const c = document.createElement('canvas');
-  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  c.width = img.width; c.height = img.height;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0);
   Module.pictures[name] = g.getImageData(0, 0, c.width, c.height);
