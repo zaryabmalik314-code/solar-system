@@ -23,7 +23,8 @@ public:
         bell = speaker.add(Bell().render(), false);
         whoosh = speaker.add(Whoosh().render(), false);
         boom = speaker.add(Boom().render(), false);
-        music = speaker.add(Music().render(), true);
+        Recording song("music.wav");         // put your own music.wav next to the program to hear it
+        music = speaker.add(song.found() ? song.render() : Music().render(), true);
         speaker.play(music, 0.55, 1, 0);
         return open("systems/solar.txt");
     }

@@ -73,3 +73,5 @@ App        the Windows window           Vec3T<T>   3D vector
 ## Sound
 
 Each planet rings a bell when it finishes a trip around the Sun: high notes near the Sun, low notes far away. Throws whoosh and crashes boom.
+
+To hear your own music on Windows, put a `music.wav` (16 bit, mono, 24000 Hz) next to the program.

@@ -1,13 +1,16 @@
-// sound.h - all music and effects, made with maths (no sound files).
+// sound.h - music and effects. Effects are made with maths; Recording reads a .wav file.
 // OOP topics: two abstract classes. Sound says what something sounds like; Speaker plays it.
 //
 //              Sound (abstract)                        Speaker (abstract)
 //     ┌──────────┼─────────┬─────────┐            ┌─────────┼───────────┐
-//   Music      Bell     Whoosh     Boom        Silent  WindowsSpeaker  WebSpeaker
+//   Music/     Bell     Whoosh     Boom        Silent  WindowsSpeaker  WebSpeaker
 #pragma once
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #include "surfaces.h"
@@ -23,7 +26,7 @@ public:
     virtual bool repeats() const { return false; }
 
     // Writes the sound out as left, right, left, right ... and adds an echo, like a huge empty hall.
-    std::vector<float> render() const {
+    virtual std::vector<float> render() const {
         int n = int(seconds() * RATE), total = repeats() ? n : n + 2 * RATE;
         std::vector<float> dry(2 * total, 0.0f), out(2 * total);
         for (int i = 0; i < n; i++) {
@@ -99,6 +102,33 @@ public:
 
 private:
     static double voice(double f, double t) { return wave(f, t) + 0.28 * wave(2 * f, t) + 0.09 * wave(3 * f, t); }
+};
+
+// Music from a .wav file (16 bit, one channel, 24000 samples per second).
+class Recording : public Sound {
+public:
+    explicit Recording(const std::string& file) {
+        std::ifstream in(file, std::ios::binary);
+        char header[44];                           // a .wav starts with 44 bytes about the sound
+        std::int16_t s;
+        if (in.read(header, 44))
+            while (in.read(reinterpret_cast<char*>(&s), 2)) samples.push_back(s / 32768.0f);
+    }
+    bool found() const { return !samples.empty(); }
+    double seconds() const override { return double(samples.size()) / RATE; }
+    bool repeats() const override { return true; }
+    Stereo at(double t) const override {
+        double s = samples[std::size_t(t * RATE + 0.5) % samples.size()];
+        return Stereo{s, s};
+    }
+    std::vector<float> render() const override {   // already finished music: no echo added
+        std::vector<float> out;
+        for (float s : samples) { out.push_back(s); out.push_back(s); }
+        return out;
+    }
+
+private:
+    std::vector<float> samples;
 };
 
 // Rings each time a planet finishes a trip around the Sun.
