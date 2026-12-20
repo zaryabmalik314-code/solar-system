@@ -20,6 +20,14 @@ public:
     Universe(const Universe&) = delete;              // it owns pointers, so copying is forbidden
     Universe& operator=(const Universe&) = delete;
 
+    // Things worth a sound: a crash, or a planet finishing a trip around the Sun.
+    struct Event { enum Kind { CRASH, ORBIT } kind; Vec3 pos; double size; };
+    std::vector<Event> takeEvents() {
+        std::vector<Event> out;
+        out.swap(events);
+        return out;
+    }
+
     void add(Body* b) { bodies.push_back(b); }
     void clear() {
         for (Body* b : bodies) delete b;             // ~Body is virtual, so the right destructor runs
@@ -36,7 +44,15 @@ public:
     // (move, then push) it keeps orbits closed instead of letting them spiral outwards.
     void step() {
         push(STEP / 2);
-        for (Body* b : bodies) b->drift(STEP);
+        const Body* sun = heaviest();
+        Vec3 centre = sun ? sun->getPos() : Vec3();
+        for (Body* b : bodies) {
+            Vec3 before = b->getPos() - centre;
+            b->drift(STEP);
+            Vec3 after = b->getPos() - centre;
+            if (b != sun && b->canCollide() && after.x > 0 && before.z * after.z <= 0 && before.z != after.z)
+                events.push_back(Event{Event::ORBIT, b->getPos(), after.length()});
+        }
         push(STEP / 2);
         crashes();
         for (Body* b : bodies) b->rememberPath();
@@ -134,6 +150,7 @@ private:
 
     std::vector<Body*> bodies;
     std::vector<Flash> flashes;
+    std::vector<Event> events;
 
     const Body* heaviest() const {
         const Body* best = nullptr;
@@ -157,6 +174,7 @@ private:
                 Body* big = a->getMass() >= b->getMass() ? a : b;
                 Body* small = big == a ? b : a;
                 flashes.push_back(Flash{small->getPos(), small->getColour() * 0.5 + Colour(0.5, 0.4, 0.2), 1.2 + small->getRadius(), 0});
+                events.push_back(Event{Event::CRASH, small->getPos(), small->getRadius()});
                 big->absorb(*small);
                 remove(small);
                 return;                              // the list changed: look again next step

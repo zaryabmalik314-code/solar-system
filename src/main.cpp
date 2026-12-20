@@ -1,32 +1,222 @@
-// Solar System - throw planets into a solar system that runs on real gravity.
-// This file: the window, the mouse and the keyboard.
-#include "painter.h"
-#include "body.h"
-#include "universe.h"
+// main.cpp - the Windows version: a window, the mouse, the keyboard and the speakers.
+// OOP topics: WindowsScreen and WindowsSpeaker fill in the abstract classes Screen and Speaker.
+#define NOMINMAX
+#include <windows.h>
+#include <mmsystem.h>
+#include <GL/gl.h>
+#include <GL/glu.h>
 
-#include <cstdlib>
+#include <atomic>
+#include <mutex>
+
+#include "game.h"
 
 typedef BOOL(WINAPI* ChooseFormat)(HDC, const int*, const float*, UINT, int*, UINT*);
 typedef BOOL(WINAPI* SwapInterval)(int);
 
+// ---------------------------------------------------------------- pictures
+class WindowsScreen : public Screen {
+public:
+    int addTexture(const Picture& p, bool wrap) override {
+        GLuint t;
+        glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D, t);
+        const int clampToEdge = 0x812F;
+        bool powerOfTwo = (p.w & (p.w - 1)) == 0 && (p.h & (p.h - 1)) == 0;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, powerOfTwo ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap ? GL_REPEAT : clampToEdge);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, clampToEdge);
+        if (powerOfTwo) gluBuild2DMipmaps(GL_TEXTURE_2D, GL_RGBA8, p.w, p.h, GL_RGBA, GL_UNSIGNED_BYTE, p.rgba.data());
+        else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, p.w, p.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p.rgba.data());
+        return int(t);
+    }
+    void removeTexture(int id) override { GLuint t = id; glDeleteTextures(1, &t); }
+
+    void clear(int width, int height) override {
+        glViewport(0, 0, width, height);
+        glDepthMask(GL_TRUE);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
+
+    void draw(const Batch& b) override {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, b.texture);
+        if (b.depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        glDepthMask(b.depthWrite);
+        if (b.blend == SOLID) glDisable(GL_BLEND); else glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, b.blend == ADD ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        glMatrixMode(GL_PROJECTION);
+        glLoadMatrixf(b.matrix);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glEnableClientState(GL_COLOR_ARRAY);
+        const Vertex* v = b.vertices.data();
+        glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &v->x);
+        glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &v->u);
+        glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertex), &v->r);
+        glDrawElements(GL_TRIANGLES, GLsizei(b.corners.size()), GL_UNSIGNED_SHORT, b.corners.data());
+    }
+
+    Picture letters(const std::string& s, int size) override {   // Windows draws the letters
+        HDC dc = CreateCompatibleDC(nullptr);
+        HFONT font = CreateFontA(-size, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI");
+        HGDIOBJ oldFont = SelectObject(dc, font);
+        SIZE box;
+        GetTextExtentPoint32A(dc, s.c_str(), int(s.size()), &box);
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = box.cx;
+        info.bmiHeader.biHeight = -box.cy;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HBITMAP bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        HGDIOBJ oldBmp = SelectObject(dc, bmp);
+        SetTextColor(dc, RGB(255, 255, 255));
+        SetBkColor(dc, RGB(0, 0, 0));
+        TextOutA(dc, 0, 0, s.c_str(), int(s.size()));
+        GdiFlush();
+        Picture p;
+        p.w = box.cx; p.h = box.cy;
+        p.rgba.assign(box.cx * box.cy * 4, 255);
+        for (int i = 0; i < box.cx * box.cy; i++) p.rgba[4 * i + 3] = static_cast<unsigned char*>(bits)[4 * i + 1];
+        SelectObject(dc, oldBmp); SelectObject(dc, oldFont);
+        DeleteObject(bmp); DeleteObject(font); DeleteDC(dc);
+        return p;
+    }
+};
+
+// ---------------------------------------------------------------- sound
+// Its own thread mixes everything that is playing and keeps handing small pieces to Windows.
+class WindowsSpeaker : public Speaker {
+public:
+    WindowsSpeaker() {
+        WAVEFORMATEX f = {};
+        f.wFormatTag = WAVE_FORMAT_PCM;
+        f.nChannels = 2;
+        f.nSamplesPerSec = Sound::RATE;
+        f.wBitsPerSample = 16;
+        f.nBlockAlign = 4;
+        f.nAvgBytesPerSec = Sound::RATE * 4;
+        ready = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        if (waveOutOpen(&out, WAVE_MAPPER, &f, DWORD_PTR(ready), 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) out = nullptr;
+        if (out) worker = std::thread([this] { run(); });
+    }
+    ~WindowsSpeaker() override {
+        stopping = true;
+        SetEvent(ready);
+        if (worker.joinable()) worker.join();
+        CloseHandle(ready);
+    }
+    int add(const std::vector<float>& samples, bool repeats) override {
+        std::lock_guard<std::mutex> hold(lock);
+        clips.push_back(Clip{samples, repeats});
+        return int(clips.size()) - 1;
+    }
+    void play(int sound, double volume, double pitch, double pan) override {
+        if (!out) return;
+        std::lock_guard<std::mutex> hold(lock);
+        if (voices.size() < 40) voices.push_back(Voice{sound, 0, pitch, volume * std::min(1.0, 1 - pan), volume * std::min(1.0, 1 + pan)});
+    }
+    void mute(bool on) override { muted = on; }
+
+private:
+    static const int FRAMES = 600, PIECES = 4;     // 25 thousandths of a second each
+    struct Clip { std::vector<float> samples; bool repeats; };
+    struct Voice { int clip; double place, pitch, left, right; };
+    HWAVEOUT out = nullptr;
+    HANDLE ready = nullptr;
+    std::thread worker;
+    std::mutex lock;
+    std::vector<Clip> clips;
+    std::vector<Voice> voices;
+    std::atomic<bool> stopping{false}, muted{false};
+    double level = 0;
+
+    void mix(short* to) {
+        std::lock_guard<std::mutex> hold(lock);
+        for (int i = 0; i < FRAMES; i++) {
+            double l = 0, r = 0;
+            for (std::size_t n = 0; n < voices.size();) {
+                Voice& v = voices[n];
+                const Clip& c = clips[v.clip];
+                std::size_t count = c.samples.size() / 2, a = std::size_t(v.place), b = a + 1 < count ? a + 1 : (c.repeats ? 0 : a);
+                double t = v.place - a;
+                l += v.left * (c.samples[2 * a] * (1 - t) + c.samples[2 * b] * t);
+                r += v.right * (c.samples[2 * a + 1] * (1 - t) + c.samples[2 * b + 1] * t);
+                v.place += v.pitch;
+                if (v.place >= count && c.repeats) v.place -= count;
+                if (v.place >= count) voices.erase(voices.begin() + n); else n++;
+            }
+            level += ((muted ? 0 : 1) - level) * 0.0005;    // fade, so switching never clicks
+            to[2 * i] = short(32000 * std::tanh(l * level));
+            to[2 * i + 1] = short(32000 * std::tanh(r * level));
+        }
+    }
+    void run() {
+        std::vector<short> data[PIECES];
+        WAVEHDR head[PIECES] = {};
+        for (int i = 0; i < PIECES; i++) {
+            data[i].assign(2 * FRAMES, 0);
+            head[i].lpData = reinterpret_cast<char*>(data[i].data());
+            head[i].dwBufferLength = 4 * FRAMES;
+            waveOutPrepareHeader(out, &head[i], sizeof(WAVEHDR));
+            waveOutWrite(out, &head[i], sizeof(WAVEHDR));
+        }
+        while (!stopping) {
+            WaitForSingleObject(ready, 200);
+            for (int i = 0; i < PIECES; i++)
+                if (head[i].dwFlags & WHDR_DONE) {
+                    mix(data[i].data());
+                    waveOutWrite(out, &head[i], sizeof(WAVEHDR));
+                }
+        }
+        waveOutReset(out);
+        for (WAVEHDR& h : head) waveOutUnprepareHeader(out, &h, sizeof(WAVEHDR));
+        waveOutClose(out);
+    }
+};
+
+// ---------------------------------------------------------------- window
 class App {
 public:
     int run(int argc, char** argv) {
+        bool testing = argc > 2 && std::string(argv[1]) == "--shot";
         self = this;
         SetProcessDPIAware();
-        if (!openWindow()) {
-            MessageBoxA(nullptr, "Could not start OpenGL on this computer.", "Solar System", MB_ICONERROR);
-            return 1;
-        }
-        painter.setup();
-        if (!restart("systems/solar.txt")) return 1;
-        if (argc > 2 && std::string(argv[1]) == "--shot") return screenshot(argc, argv);
+        if (!openWindow()) return fail("Could not start OpenGL on this computer.");
+        WindowsScreen screen;
+        Silent silent;
+        WindowsSpeaker* speakers = testing ? nullptr : new WindowsSpeaker();
+        game = new Game(screen, testing ? static_cast<Speaker&>(silent) : *speakers);
+        game->resize(width, height, scale);
+        std::string error = game->start();
+        int result = !error.empty() ? fail(error) : testing ? screenshot(argc, argv) : play();
+        delete game;
+        game = nullptr;
+        delete speakers;
+        return result;
+    }
 
+private:
+    inline static App* self = nullptr;
+    Game* game = nullptr;
+    HWND window = nullptr;
+    HDC dc = nullptr;
+    int width = 1600, height = 900;
+    double scale = 1;
+    bool turning = false;
+    POINT last = {0, 0};
+
+    int fail(const std::string& why) { MessageBoxA(window, why.c_str(), "Solar System", MB_ICONERROR); return 1; }
+
+    int play() {
         ShowWindow(window, SW_SHOWMAXIMIZED);
-        LARGE_INTEGER rate, last, now;
+        LARGE_INTEGER rate, before, now;
         QueryPerformanceFrequency(&rate);
-        QueryPerformanceCounter(&last);
-        double waiting = 0;
+        QueryPerformanceCounter(&before);
         for (;;) {
             MSG msg;
             while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -35,198 +225,27 @@ public:
                 DispatchMessage(&msg);
             }
             QueryPerformanceCounter(&now);
-            double dt = std::min(0.05, double(now.QuadPart - last.QuadPart) / rate.QuadPart);
-            last = now;
-            messageTime -= dt;
-            if (!paused) waiting += dt * speed;
-            while (waiting >= Universe::STEP) { universe.step(); waiting -= Universe::STEP; }
-            follow(dt);
-            draw();
+            game->frame(double(now.QuadPart - before.QuadPart) / rate.QuadPart);
+            before = now;
             SwapBuffers(dc);
             if (IsIconic(window)) Sleep(30);
         }
     }
 
-private:
-    inline static App* self = nullptr;
-    HWND window = nullptr;
-    HDC dc = nullptr;
-    Painter painter;
-    Universe universe;
-    View view;
-    int width = 1280, height = 720;
-    double scale = 1, speed = 1;
-    bool paused = false, names = true;
-    int focus = 0;                 // id of the body the camera follows, 0 = the Sun
-    static constexpr double HOME = 58;   // camera distance that shows the whole system
-    double wantedDistance = HOME;
-    int kind = 1, thrown = 0;      // what the next throw makes: 1 rock, 2 giant, 3 comet
-    std::string message;
-    double messageTime = 0;
-    bool turning = false;          // camera is swinging to a planet's sunny side
-    double lastAngle = 0;
-
-    bool leftDown = false, rightDown = false;
-    POINT pressed = {0, 0}, mouse = {0, 0};
-
-    // ---------------- things the user can do ----------------
-    void say(const std::string& s) { message = s; messageTime = 2.5; }
-
-    bool restart(const std::string& file) {
-        std::string error;
-        if (!universe.load(file, error)) {
-            MessageBoxA(window, error.c_str(), "Solar System", MB_ICONERROR);
-            return false;
-        }
-        for (int i = 0; i < 240 * 45; i++) universe.step();   // run ahead so the trails are already there
-        focus = 0;
-        wantedDistance = HOME;
-        return true;
-    }
-
-    Vec3 sunPos() const {
-        for (const Body* b : universe.all()) if (!b->canBeSwallowed()) return b->getPos();
-        return Vec3();
-    }
-
-    bool aim(Vec3& from, Vec3& velocity) const {   // drag = direction and speed
-        Vec3 to;
-        double y = sunPos().y;
-        if (!painter.toPlane(pressed.x, pressed.y, y, from) || !painter.toPlane(mouse.x, mouse.y, y, to)) return false;
-        velocity = (to - from) * 0.9;
-        double v = velocity.length();
-        if (v > 25) velocity = velocity * (25 / v);
-        return true;
-    }
-    bool dragging() const { return leftDown && std::abs(mouse.x - pressed.x) + std::abs(mouse.y - pressed.y) > 10 * scale; }
-
-    void throwBody() {
-        Vec3 from, vel;
-        if (!aim(from, vel)) return;
-        static const char* rocks[] = {"jade", "lava", "venus", "earth"};
-        static const char* giants[] = {"violet", "coral", "teal"};
-        std::string name = "New" + std::to_string(++thrown);
-        // "new" makes different types here, but the universe stores them all as Body*
-        if (kind == 1) universe.add(new Planet(name, rocks[(thrown - 1) % 4], 0.5, 0.02, from, vel, 15, false));
-        if (kind == 2) universe.add(new Planet(name, giants[(thrown - 1) % 3], 1.2, 4, from, vel, 20, thrown % 2 == 1));
-        if (kind == 3) universe.add(new Comet(name, 0.14, 0.0001, from, vel));
-    }
-
-    void clickAt(double x, double y) {            // follow the body under the mouse
-        const Body* best = nullptr;
-        double bestGap = 14 * scale;
-        for (const Body* b : universe.all()) {
-            double bx, by;
-            if (!painter.toScreen(b->getPos(), bx, by)) continue;
-            double gap = std::hypot(bx - x, by - y) - painter.pixels(b->getPos(), b->getRadius());
-            if (gap < bestGap) { bestGap = gap; best = b; }
-        }
-        if (best) lookAt(best);
-    }
-    void lookAt(const Body* b) {
-        focus = b->canBeSwallowed() ? b->getId() : 0;
-        turning = focus != 0;
-        wantedDistance = focus ? std::max(1.6, b->getRadius() * 7) : HOME;
-    }
-
-    void follow(double dt) {
-        const Body* b = universe.find(focus);
-        if (!b && focus) { focus = 0; wantedDistance = HOME; }
-        Vec3 target = b ? b->getPos() : sunPos();
-        double ease = 1 - std::exp(-6 * dt);
-        if (b) {
-            // Swing round to the sunny side, then keep turning with the planet so it stays lit.
-            Vec3 d = sunPos() - target;
-            double angle = std::atan2(d.x, d.z) * 180 / 3.14159265358979;
-            if (turning) {
-                double gap = std::remainder(angle + 48 - view.yaw, 360.0);
-                view.yaw += gap * ease;
-                view.pitch += (14 - view.pitch) * ease;
-                if (std::fabs(gap) < 0.5) turning = false;
-            } else view.yaw += std::remainder(angle - lastAngle, 360.0);
-            lastAngle = angle;
-        }
-        if (b && !paused) view.target += b->getVel() * (dt * speed);   // keep up with a moving planet
-        view.target += (target - view.target) * ease;
-        view.distance *= std::pow(wantedDistance / view.distance, ease);
-    }
-
-    void key(int k) {
-        if (k == VK_SPACE) paused = !paused;
-        if (k >= '1' && k <= '3') kind = k - '0';
-        if (k == 'N') names = !names;
-        if (k == VK_UP) speed = std::min(8.0, speed * 2);
-        if (k == VK_DOWN) speed = std::max(0.125, speed / 2);
-        if (k == 'S') say(universe.save("systems/saved.txt") ? "Saved" : "Could not save");
-        if (k == 'L') {
-            if (GetFileAttributesA("systems/saved.txt") == INVALID_FILE_ATTRIBUTES) say("Nothing saved yet. Press S first.");
-            else if (restart("systems/saved.txt")) say("Loaded");
-        }
-        if (k == 'R') restart("systems/solar.txt");
-        if (k == VK_ESCAPE) {
-            if (focus) { focus = 0; wantedDistance = HOME; }
-            else PostQuitMessage(0);
-        }
-    }
-
-    // ---------------- drawing ----------------
-    void draw() {
-        painter.begin(width, height, scale, view, sunPos());
-        universe.draw(painter);
-
-        if (names)
-            for (const Body* b : universe.all()) {
-                bool big = b->canCollide() || painter.pixels(b->getPos(), b->getRadius()) > 8 * scale;
-                if (b->canBeSwallowed() && big) painter.text(b->getPos(), b->getRadius(), b->getName(), 13, 0.62);
-            }
-
-        double s = scale, bottom = height - 34 * s;
-        Vec3 from, vel;
-        if (dragging() && aim(from, vel)) {
-            std::string verdict;
-            painter.dots(universe.predict(from, vel, verdict), Colour(0.6, 0.85, 1));
-            painter.glow(from, kind == 2 ? 2.4 : 1.2, Colour(0.6, 0.85, 1), 0.9);
-            painter.text(mouse.x + 18 * s, mouse.y - 10 * s, verdict, 16, 0.95);
-        }
-        static const char* kinds[] = {"", "rocky planet", "gas giant", "comet"};
-        painter.text(24 * s, bottom, std::string("Drag to throw a ") + kinds[kind] + "   (1 rocky   2 giant   3 comet)", 15, 0.85);
-        painter.text(24 * s, bottom - 24 * s,
-                     "Click a planet to visit   Right-drag turn   Scroll zoom   Space pause   Up/Down speed   S save   L load   R restart   Esc back",
-                     13, 0.50);
-
-        std::string status;
-        if (paused) status = "Paused";
-        else if (speed > 1) status = std::to_string(int(speed)) + "x speed";
-        else if (speed < 1) status = "1/" + std::to_string(int(1 / speed)) + " speed";
-        if (messageTime > 0) status = message;
-        painter.text(width / 2.0, 24 * s, status, 18, 0.9, true);
-    }
-
-    // Used for testing:
-    // SolarSystem --shot file.bmp [seconds] [body] [distance] [pitch] [dragX dragY] [kind] [secondsAfterThrow]
+    // Used for testing: SolarSystem --shot file.bmp [seconds] [body] [dragX dragY kind] [secondsAfterThrow]
     int screenshot(int argc, char** argv) {
         ShowWindow(window, SW_SHOWNOACTIVATE);
-        double seconds = argc > 3 ? std::atof(argv[3]) : 0;
-        for (int i = 0; i < int(seconds / Universe::STEP); i++) universe.step();
-        if (argc > 4) for (const Body* b : universe.all()) if (b->getName() == argv[4]) lookAt(b);
-        if (argc > 5) wantedDistance = std::atof(argv[5]);
-        paused = true;
-        for (int i = 0; i < 60; i++) follow(0.05);
-        if (argc > 6) view.pitch = std::atof(argv[6]);
-        paused = false;
-        draw();
-        if (argc > 8) {                                   // pretend the mouse is dragging
-            leftDown = true;
-            pressed.x = LONG(width * 0.36); pressed.y = LONG(height * 0.62);
-            mouse.x = pressed.x + std::atoi(argv[7]); mouse.y = pressed.y + std::atoi(argv[8]);
+        if (argc > 4) game->visit(argv[4]);
+        game->skip(argc > 3 ? std::atof(argv[3]) : 0);
+        game->frame(0);
+        if (argc > 7) {                                   // pretend the mouse is dragging
+            double x = width * 0.36, y = height * 0.62;
+            game->key(argv[7][0]);
+            game->press(x, y);
+            game->move(x + std::atof(argv[5]), y + std::atof(argv[6]));
+            if (argc > 8) { game->release(x + std::atof(argv[5]), y + std::atof(argv[6])); game->skip(std::atof(argv[8])); }
         }
-        if (argc > 9) kind = std::atoi(argv[9]);
-        if (argc > 10) {
-            throwBody();
-            leftDown = false;
-            for (int i = 0; i < int(std::atof(argv[10]) / Universe::STEP); i++) universe.step();
-        }
-        draw();
+        game->frame(0);
         std::vector<unsigned char> px(((width * 3 + 3) & ~3) * height);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glReadPixels(0, 0, width, height, 0x80E0 /* blue, green, red */, GL_UNSIGNED_BYTE, px.data());
@@ -241,32 +260,30 @@ private:
         return out ? 0 : 1;
     }
 
-    // ---------------- window ----------------
     static LRESULT CALLBACK onMessage(HWND w, UINT m, WPARAM a, LPARAM b) {
         return self && self->window == w ? self->handle(m, a, b) : DefWindowProcA(w, m, a, b);
     }
     LRESULT handle(UINT m, WPARAM a, LPARAM b) {
         POINT at = {short(LOWORD(b)), short(HIWORD(b))};
-        switch (m) {
-        case WM_SIZE: width = std::max(1, int(LOWORD(b))); height = std::max(1, int(HIWORD(b))); return 0;
-        case WM_KEYDOWN: key(int(a)); return 0;
-        case WM_LBUTTONDOWN: leftDown = true; pressed = mouse = at; SetCapture(window); return 0;
-        case WM_RBUTTONDOWN: rightDown = true; mouse = at; SetCapture(window); return 0;
-        case WM_LBUTTONUP:
-            if (leftDown) { mouse = at; if (dragging()) throwBody(); else clickAt(at.x, at.y); }
-            leftDown = false; ReleaseCapture(); return 0;
-        case WM_RBUTTONUP: rightDown = false; ReleaseCapture(); return 0;
-        case WM_MOUSEMOVE:
-            if (rightDown) {
-                turning = false;
-                view.yaw -= (at.x - mouse.x) * 0.25 / scale;
-                view.pitch = std::max(-85.0, std::min(85.0, view.pitch + (at.y - mouse.y) * 0.25 / scale));
-            }
-            mouse = at; return 0;
-        case WM_MOUSEWHEEL:
-            wantedDistance = std::max(0.8, std::min(220.0, wantedDistance * std::pow(0.88, short(HIWORD(a)) / 120.0)));
+        if (m == WM_SIZE) {
+            width = std::max(1, int(LOWORD(b))); height = std::max(1, int(HIWORD(b)));
+            if (game) game->resize(width, height, scale);
             return 0;
-        case WM_CLOSE: PostQuitMessage(0); return 0;
+        }
+        if (m == WM_CLOSE) { PostQuitMessage(0); return 0; }
+        if (!game) return DefWindowProcA(window, m, a, b);
+        switch (m) {
+        case WM_KEYDOWN: if (!game->key(int(a))) PostQuitMessage(0); return 0;
+        case WM_LBUTTONDOWN: SetCapture(window); game->press(at.x, at.y); return 0;
+        case WM_LBUTTONUP: ReleaseCapture(); game->release(at.x, at.y); return 0;
+        case WM_RBUTTONDOWN: SetCapture(window); turning = true; last = at; return 0;
+        case WM_RBUTTONUP: ReleaseCapture(); turning = false; return 0;
+        case WM_MOUSEMOVE:
+            if (turning) game->turn(at.x - last.x, at.y - last.y);
+            last = at;
+            game->move(at.x, at.y);
+            return 0;
+        case WM_MOUSEWHEEL: game->zoom(std::pow(0.88, short(HIWORD(a)) / 120.0)); return 0;
         }
         return DefWindowProcA(window, m, a, b);
     }
@@ -294,7 +311,7 @@ private:
         ChooseFormat choose = reinterpret_cast<ChooseFormat>(reinterpret_cast<void*>(wglGetProcAddress("wglChoosePixelFormatARB")));
 
         scale = GetDeviceCaps(testDc, LOGPIXELSX) / 96.0;
-        RECT r = {0, 0, 1600, 900};
+        RECT r = {0, 0, width, height};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
         window = CreateWindowA("SolarSystem", "Solar System", WS_OVERLAPPEDWINDOW, 60, 60, r.right - r.left, r.bottom - r.top,
                                nullptr, nullptr, c.hInstance, nullptr);
@@ -316,12 +333,29 @@ private:
     }
 };
 
+// SolarSystem --bake folder   saves the surface pictures, so the web version can load them quickly.
+static int bake(const std::string& folder) {
+    std::vector<std::string> names = Painter::styles();
+    names.push_back("sky");
+    std::vector<std::thread> workers;
+    for (const std::string& name : names)
+        workers.emplace_back([&folder, name] {
+            Picture p = Painter::paint(name);
+            std::ofstream out(folder + "/" + name + ".ppm", std::ios::binary);
+            out << "P6\n" << p.w << ' ' << p.h << "\n255\n";
+            for (std::size_t i = 0; i < p.rgba.size(); i += 4) out.write(reinterpret_cast<char*>(&p.rgba[i]), 3);
+        });
+    for (std::thread& t : workers) t.join();
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 2 && std::string(argv[1]) == "--bake") return bake(argv[2]);
     // Find the systems folder even when the program is started by double-click.
     char path[MAX_PATH];
     GetModuleFileNameA(nullptr, path, MAX_PATH);
     std::string folder(path);
     SetCurrentDirectoryA(folder.substr(0, folder.find_last_of("\\/")).c_str());
-    static App app;
+    App app;
     return app.run(argc, argv);
 }
