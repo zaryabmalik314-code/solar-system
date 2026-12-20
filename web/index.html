@@ -74,12 +74,13 @@ async function loadPicture(name, file) {
   Module.pictures[name] = g.getImageData(0, 0, c.width, c.height);
 }
 
-var Module = { pictures: {}, canvas, onAbort: () => fail('Something broke. Please reload the page.') };
+const version = 'dev';   // replaced on every upload, so browsers never use an old copy
+var Module = { pictures: {}, canvas, locateFile: f => f + '?v=' + version, onAbort: () => fail('Something broke. Please reload the page.') };
 const engine = new Promise(done => { Module.onRuntimeInitialized = done; });
 
 async function begin() {
   const script = document.createElement('script');
-  script.src = 'solar.js';
+  script.src = 'solar.js?v=' + version;
   script.onerror = () => fail('Could not load the program. Check your internet and reload.');
   document.body.append(script);
   try {

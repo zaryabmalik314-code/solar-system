@@ -23,6 +23,7 @@ jobs:
         run: |
           mkdir site
           cp -r web/* pictures/system.png site/
+          sed -i "s/version = 'dev'/version = '${GITHUB_SHA::7}'/" site/index.html
           docker run --rm -v "$PWD":/src emscripten/emsdk:3.1.64 \
             em++ -std=c++17 -O3 -Wall src/web.cpp -o site/solar.js \
             -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB -sENVIRONMENT=web \
