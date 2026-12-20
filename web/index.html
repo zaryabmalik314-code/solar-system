@@ -50,7 +50,7 @@
   </div>
   <div class="group" role="group" aria-label="Controls">
     <button id="pause" data-key="32">Pause</button>
-    <button id="sound" data-key="77">Sound off</button>
+    <button id="sound" data-key="77">Mute</button>
     <button data-key="82">Restart</button>
   </div>
 </div>
@@ -164,7 +164,7 @@ function connect() {
     lastState = s;
     for (const k of [1, 2, 3]) document.querySelector(`[data-key="${48 + k}"]`).setAttribute('aria-pressed', (s & 3) === k);
     $('pause').textContent = s & 4 ? 'Play' : 'Pause';
-    $('sound').textContent = s & 8 ? 'Sound on' : 'Sound off';
+    $('sound').textContent = s & 8 ? 'Unmute' : 'Mute';
     $('back').hidden = !(s & 16);
   }, 100);
 }
